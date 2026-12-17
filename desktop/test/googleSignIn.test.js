@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
+const net = require('node:net');
 const path = require('node:path');
 const { createGoogleSignIn } = require('../src/googleSignIn.js');
 const { loadMain } = require('./helpers/fake-electron.js');
@@ -30,6 +31,13 @@ function setup({ onOpen, answer = { status: 200, body: SESSION }, timeoutMs } = 
   return { signIn, requests, pages };
 }
 
+// The button on the server's confirmation page.
+const confirm = (url, code, { state = url.searchParams.get('desktop_state') } = {}) => fetch(
+  `http://127.0.0.1:${url.searchParams.get('desktop_port')}/google/callback`,
+  { method: 'POST', body: new URLSearchParams({ state, code }) }
+);
+
+// The server's redirect when the sign-in failed.
 const callback = (url, params) => {
   const target = new URL(`http://127.0.0.1:${url.searchParams.get('desktop_port')}/google/callback`);
   for (const [key, value] of Object.entries({ state: url.searchParams.get('desktop_state'), ...params })) target.searchParams.set(key, value);
@@ -40,7 +48,7 @@ test('the code from the browser, plus the verifier that never left the app, beco
   let opened;
   let pageDone;
   const { signIn, requests } = setup({
-    onOpen: (url) => { opened = url; pageDone = fetch(callback(url, { code: 'one-time-code' })).then(async (r) => ({ headers: r.headers, text: await r.text() })); }
+    onOpen: (url) => { opened = url; pageDone = confirm(url, 'one-time-code').then(async (r) => ({ headers: r.headers, text: await r.text() })); }
   });
   assert.deepEqual(await signIn.start({ anonymousId: 'anon-12345678' }), { ok: true, ...SESSION });
 
@@ -57,38 +65,71 @@ test('the code from the browser, plus the verifier that never left the app, beco
   assert.match(shown.text, /You are signed in/);
   assert.equal(shown.headers.get('cache-control'), 'no-store');
   assert.doesNotMatch(shown.text, /session-token|one-time-code/);
-  await assert.rejects(fetch(callback(opened, { code: 'again' })), 'the app has stopped listening');
+  await assert.rejects(confirm(opened, 'again'), 'the app has stopped listening');
+});
+
+// A request line no browser library would send as is.
+const rawStatus = (port, path) => new Promise((resolve, reject) => {
+  let text = '';
+  const socket = net.connect(port, '127.0.0.1', () => socket.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`));
+  socket.on('data', (chunk) => { text += chunk; });
+  socket.on('error', reject);
+  socket.on('close', () => resolve(Number(text.split(' ')[1])));
 });
 
 test('requests that are not the sign-in we started are refused and do not end it', async () => {
   const statuses = [];
   const { signIn, requests } = setup({
     onOpen: async (url) => {
-      statuses.push((await fetch(callback(url, { code: 'x', state: 'someone-elses-state' }))).status);
+      statuses.push((await confirm(url, 'x', { state: 'someone-elses-state' })).status);
       statuses.push((await fetch(new URL('/favicon.ico', callback(url, {})))).status);
-      statuses.push((await fetch(callback(url, { code: 'x' }), { method: 'POST' })).status);
+      statuses.push((await confirm(url, 'x'.repeat(9000))).status);
+      statuses.push((await fetch(callback(url, {}), { method: 'PUT' })).status);
       statuses.push(await new Promise((resolve) => {
-        const target = callback(url, { code: 'x' });
+        const target = callback(url, { auth_error: 'google_failed' });
         http.get({ host: '127.0.0.1', port: target.port, path: target.pathname + target.search, headers: { Host: 'evil.example' } }, (res) => { res.resume(); resolve(res.statusCode); });
       }));
-      await fetch(callback(url, { code: 'the-real-one' }));
+      for (const path of ['//', 'http://[', '/\\\\']) statuses.push(await rawStatus(url.searchParams.get('desktop_port'), path));
+      await confirm(url, 'the-real-one');
     }
   });
   assert.equal((await signIn.start()).ok, true);
-  assert.deepEqual(statuses, [400, 404, 404, 404]);
+  assert.deepEqual(statuses, [400, 404, 404, 404, 404, 404, 404, 404]);
   assert.deepEqual(requests.map((r) => r.body.code), ['the-real-one']);
 });
 
 test('the server\'s reasons reach the app, and anything unreadable is a plain failure', async () => {
   const run = async (params, answer) => {
-    const { signIn } = setup({ answer, onOpen: (url) => { fetch(callback(url, params)).then((r) => r.text()); } });
+    const reply = (url) => (params.posted ? confirm(url, params.posted) : fetch(callback(url, params)));
+    const { signIn } = setup({ answer, onOpen: (url) => { reply(url).then((r) => r.text()); } });
     return signIn.start();
   };
   assert.deepEqual(await run({ auth_error: 'google_cancelled' }), { ok: false, code: 'google_cancelled' });
   assert.deepEqual(await run({ auth_error: '<script>' }), { ok: false, code: 'google_failed' });
+  assert.deepEqual(await run({ code: 'in-the-address' }), { ok: false, code: 'google_failed' }, 'a code only counts from the confirmation page');
   assert.deepEqual(await run({}), { ok: false, code: 'google_failed' });
-  assert.deepEqual(await run({ code: 'c' }, { status: 401, body: { error: { code: 'google_expired' } } }), { ok: false, code: 'google_expired' });
-  assert.deepEqual(await run({ code: 'c' }, { status: 200, body: { user: {} } }), { ok: false, code: 'google_failed' });
+  assert.deepEqual(await run({ posted: 'c' }, { status: 401, body: { error: { code: 'google_expired' } } }), { ok: false, code: 'google_expired' });
+  assert.deepEqual(await run({ posted: 'c' }, { status: 200, body: { user: {} } }), { ok: false, code: 'google_failed' });
+});
+
+test('a reply that was on its way when the person cancelled is not redeemed', async () => {
+  let opened;
+  const { signIn, requests } = setup({ onOpen: (url) => { opened = url; } });
+  const pending = signIn.start();
+  while (!opened) await new Promise((r) => setTimeout(r, 5));
+  const port = opened.searchParams.get('desktop_port');
+  const form = `state=${opened.searchParams.get('desktop_state')}&code=late`;
+  const socket = net.connect(port, '127.0.0.1');
+  socket.on('error', () => {});
+  socket.write(`POST /google/callback HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Length: ${form.length}\r\n\r\n${form.slice(0, 10)}`);
+  await new Promise((r) => setTimeout(r, 50));
+  signIn.cancel();
+  assert.equal((await pending).code, 'cancelled');
+  const closed = new Promise((r) => socket.on('close', r));
+  socket.resume();
+  socket.write(form.slice(10));
+  await closed;
+  assert.deepEqual(requests, []);
 });
 
 test('cancel, a second click, and a person who never comes back all end the attempt', async () => {

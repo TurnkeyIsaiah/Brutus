@@ -195,7 +195,7 @@ Hardware acceleration is disabled to prevent GPU-related crashes:
 
 ### Google sign-in
 
-`src/googleSignIn.js`. Google refuses sign-ins inside an app's own window, so "Continue with Google" opens the system browser and listens on `127.0.0.1` (random port) for the answer. The backend sends the browser there with a two-minute, single-use code; main swaps it, with a PKCE verifier that never leaves the process, for the same `{ user, token }` a password sign-in returns. The button stays hidden until `GET /auth/providers` answers `googleDesktop: true`, so the backend has to be deployed first. There is no Apple sign-in. The sentence under the button is stored as the person's Terms/Privacy acceptance: change it together with `GOOGLE_POLICY_NOTICE` in the backend. An account with no password (`user.hasPassword === false`) confirms account deletion with its email.
+`src/googleSignIn.js`. Google refuses sign-ins inside an app's own window, so "Continue with Google" opens the system browser and listens on `127.0.0.1` (random port) for the answer. The backend's "Sign in to the Brutus desktop app?" page posts a two-minute, single-use code there; main swaps it, with a PKCE verifier that never leaves the process, for the same `{ user, token }` a password sign-in returns. The button stays hidden until `GET /auth/providers` answers `googleDesktop: true`, so the backend has to be deployed first. There is no Apple sign-in. The sentence under the button is stored as the person's Terms/Privacy acceptance: change it together with `GOOGLE_POLICY_NOTICE` in the backend. An account with no password (`user.hasPassword === false`) confirms account deletion with its email.
 
 ### CSS View Switching
 

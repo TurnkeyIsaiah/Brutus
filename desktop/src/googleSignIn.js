@@ -4,8 +4,10 @@
 //
 //   1. listen on 127.0.0.1, on a port the system picks
 //   2. open <api>/auth/google?desktop_port&desktop_state&desktop_challenge
-//   3. the API and Google do the sign-in, then send the browser to
-//      http://127.0.0.1:<port>/google/callback?state&code
+//   3. the API and Google do the sign-in, the API's page asks the person to
+//      confirm, and its button posts { state, code } to
+//      http://127.0.0.1:<port>/google/callback (failures arrive there as a GET
+//      with ?state&auth_error)
 //   4. swap the code and our verifier for a session: POST /auth/google/desktop
 //
 // The code is useless without the verifier, which never leaves this process,
@@ -17,6 +19,7 @@ const crypto = require('crypto');
 const CALLBACK_PATH = '/google/callback';
 const SIGN_IN_TIMEOUT_MS = 10 * 60 * 1000; // the server's own limit for the trip
 const REQUEST_TIMEOUT_MS = 15000;
+const MAX_BODY_BYTES = 8 * 1024;
 const ANONYMOUS_ID_RE = /^[A-Za-z0-9_-]{8,100}$/;
 const ERROR_CODE_RE = /^[a-z_]{1,40}$/;
 
@@ -41,6 +44,25 @@ function respond(res, status, body) {
     Connection: 'close'
   });
   res.end(body);
+}
+
+// The query of a GET, the form of a POST; null for anything else. Never throws:
+// any page in the browser can send requests here.
+async function readParams(req) {
+  const [path, query = ''] = String(req.url).split('?', 2);
+  if (path !== CALLBACK_PATH) return null;
+  if (req.method === 'GET') return new URLSearchParams(query);
+  if (req.method !== 'POST') return null;
+  let body = '';
+  try {
+    for await (const chunk of req) {
+      body += chunk;
+      if (body.length > MAX_BODY_BYTES) return null;
+    }
+  } catch (_) {
+    return null;
+  }
+  return new URLSearchParams(body);
 }
 
 function sameText(a, b) {
@@ -94,14 +116,17 @@ function createGoogleSignIn(deps) {
       const server = http.createServer(async (req, res) => {
         // The Host check keeps a web page that points its own domain at
         // 127.0.0.1 from talking to this server.
-        const url = req.headers.host === host && req.method === 'GET' ? new URL(req.url, `http://${host}`) : null;
-        if (!url || url.pathname !== CALLBACK_PATH) return respond(res, 404, '');
-        // Not the sign-in we started: say no and keep waiting for ours.
-        if (answered || !sameText(url.searchParams.get('state'), state)) return respond(res, 400, page('failed'));
+        const params = req.headers.host === host ? await readParams(req) : null;
+        if (!params) return respond(res, 404, '');
+        // Not the sign-in we started (say no and keep waiting for ours), or one
+        // that was cancelled while this request was on its way.
+        if (finished || answered || !sameText(params.get('state'), state)) return respond(res, 400, page('failed'));
         answered = true;
 
-        const error = url.searchParams.get('auth_error');
-        const code = url.searchParams.get('code');
+        const error = params.get('auth_error');
+        // Only from the page's form: a code in an address would mean someone
+        // went around the question it asks.
+        const code = req.method === 'POST' ? params.get('code') : null;
         const result = code && !error
           ? await redeem(apiUrl, code, verifier)
           : { ok: false, code: ERROR_CODE_RE.test(error || '') ? error : 'google_failed' };
