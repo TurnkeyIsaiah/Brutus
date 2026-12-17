@@ -24,6 +24,7 @@ const { createMonitoringController } = require('./monitoringController');
 const { guardHandle, guardOn, isOwnPage } = require('./ipcGuard');
 const { validateSettingsPatch, isAllowedApiUrl, PRODUCTION_API_URL } = require('./settingsPolicy');
 const { createRecordingService } = require('./recordings/recordingService');
+const { createGoogleSignIn } = require('./googleSignIn');
 
 // Dev builds can run beside the installed app (which holds the single-instance
 // lock on the shared userData folder) by pointing at their own profile.
@@ -510,7 +511,7 @@ const monitoring = createMonitoringController({
 // Written to <userData>/recordings while the call runs, uploaded after it is
 // saved (src/recordings/). The upload status goes to the main window.
 
-function apiUrlForRecordings() {
+function currentApiUrl() {
   return String(readSettings().apiUrl || PRODUCTION_API_URL).replace(/\/+$/, '');
 }
 
@@ -523,7 +524,7 @@ const recordings = createRecordingService({
     const user = store.get('user');
     return token ? { token, userId: (user && user.id) || null } : null;
   },
-  getApiUrl: apiUrlForRecordings,
+  getApiUrl: currentApiUrl,
   isLiveSession: (id) => monitoring.needsStop() && monitoring.sessionId && monitoring.sessionId() === id,
   onStatus: (status) => sendToMainWindow('recording-uploads', status)
 });
@@ -586,6 +587,26 @@ handle('set-auth', [MAIN], (event, { token, user }) => {
   }
   store.set('user', user);
   recordings.authChanged();
+  return true;
+});
+
+// "Continue with Google" in the system browser (googleSignIn.js). The page saves
+// the session it gets back with set-auth, like a password sign-in.
+const googleSignIn = createGoogleSignIn({
+  getApiUrl: currentApiUrl,
+  openExternal: (url) => shell.openExternal(url),
+  fetch: (...args) => fetch(...args)
+});
+
+handle('google-sign-in', [MAIN], async (event, options) => {
+  const result = await googleSignIn.start({ anonymousId: options && options.anonymousId });
+  // The browser is in front at this point; bring the person back to the app.
+  if (result.code !== 'cancelled') showMainWindow();
+  return result;
+});
+
+handle('cancel-google-sign-in', [MAIN], () => {
+  googleSignIn.cancel();
   return true;
 });
 
@@ -1385,6 +1406,7 @@ app.on('before-quit', (event) => {
     return;
   }
   appIsQuitting = true;
+  googleSignIn.cancel();
   recordings.stop(); // an unfinished upload resumes on the next launch
   endOverlayGesture();
   endLilBrutusGesture(true);

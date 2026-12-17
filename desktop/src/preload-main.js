@@ -28,6 +28,10 @@ contextBridge.exposeInMainWorld('brutus', {
   getAuth: () => ipcRenderer.invoke('get-auth'),
   setAuth: (data) => ipcRenderer.invoke('set-auth', data),
   clearAuth: () => ipcRenderer.invoke('clear-auth'),
+  // { ok: true, token, user, created } or { ok: false, code }, once the person
+  // has finished in their browser.
+  googleSignIn: (options) => ipcRenderer.invoke('google-sign-in', options || {}),
+  cancelGoogleSignIn: () => ipcRenderer.invoke('cancel-google-sign-in'),
 
   startMonitoring: () => ipcRenderer.invoke('start-monitoring'),
   stopMonitoring: () => ipcRenderer.invoke('stop-monitoring'),

@@ -1111,7 +1111,23 @@ a {
   max-width: 100%;
 }
 
-/* Both OAuth buttons are 592px x 48px with a 12px gap. */
+.p-oauth-block {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 592px;
+  max-width: 100%;
+}
+
+.p-oauth-terms {
+  line-height: 18px;
+}
+
+.p-oauth:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .p-oauth {
   display: flex;
   align-items: center;
@@ -1126,11 +1142,6 @@ a {
 
 .p-oauth-google {
   background-color: var(--p-cream);
-}
-
-.p-oauth-apple {
-  background-color: #000000;
-  border: 1px solid var(--p-cream);
 }
 
 .p-auth-or {
@@ -6402,14 +6413,6 @@ html.p-white-bg .p-oauth-google {
   background-color: #FFF8EF;
 }
 
-html.p-white-bg .p-oauth-apple {
-  border-color: #FFF8EF;
-}
-
-html.p-white-bg .p-oauth-apple .p-c-cream {
-  color: #FFF8EF;
-}
-
 html.p-white-bg .p-filter-clear,
 html.p-white-bg .p-upload-formats,
 html.p-white-bg .p-dropzone-sub,
@@ -6586,8 +6589,7 @@ html.p-white-bg .p-research-search svg {
   stroke: #4E453F;
 }
 
-/* Cream strokes (sidebar, chat menu, paywall chevron) disappear on white.
-   Apple's mark uses fill, not stroke, and stays cream on its black button. */
+/* Cream strokes (sidebar, chat menu, paywall chevron) disappear on white. */
 html.p-white-bg svg [stroke="#FFF8EF"] {
   stroke: #161311;
 }

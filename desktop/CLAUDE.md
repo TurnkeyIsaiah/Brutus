@@ -96,6 +96,8 @@ Each window has its own preload (`src/preload-main.js`, `src/preload-overlay.js`
 **REST API** (default: `https://api.brutusai.coach`, configurable in settings):
 - `POST /auth/login` - User authentication
 - `POST /auth/signup` - User registration
+- `GET /auth/providers` - Whether to show "Continue with Google" (`googleDesktop`)
+- `GET /auth/google` (opened in the system browser), `POST /auth/google/desktop` - Google sign-in, see below
 - `GET /auth/me` - Verify token validity
 - `GET /user/dashboard` - Fetch user stats
 - `POST /live/start` - Start coaching session
@@ -151,7 +153,7 @@ Main process (`src/main.js`) exposes handlers via `ipcMain.handle()`:
 - Events from main to renderer use `webContents.send()` for monitoring state changes
 
 Key IPC channels:
-- Auth: `get-auth`, `set-auth`, `clear-auth` (clear-auth ends a live call first)
+- Auth: `get-auth`, `set-auth`, `clear-auth` (clear-auth ends a live call first), `google-sign-in` (resolves when the person has finished in their browser), `cancel-google-sign-in`
 - Window: `minimize-window`, `close-window`, `quit-app`
 - Monitoring: `start-monitoring` (returns `{ok, reason}`; refused while signed out or while the last call is saving), `stop-monitoring` (fire and forget), `end-monitoring` (waits until the overlay has closed the session; used by logout and account deletion), `is-monitoring`, `get-monitoring-state` (`idle|live|stopping`)
 - Overlay handshake: `overlay-ready`, `capture-state`, `overlay-stopped` (overlay → main, sender-checked)
@@ -190,6 +192,10 @@ Hardware acceleration is disabled to prevent GPU-related crashes:
 - **Analytics**: PostHog runs in the main window only, from the local `posthog-js/dist/array.full.no-external.js` bundle with `disable_external_dependency_loading`; autocapture and session replay mask all text and inputs; events are tagged `app: 'desktop'`; dev builds are marked internal. The overlay has no analytics.
 - **Settings**: `src/settingsPolicy.js` allow-lists the keys `set-settings` accepts. The installed app only ever uses `https://api.brutusai.coach` (the API URL field is hidden); dev builds may also use `http://localhost:*`.
 - **Overlay**: `setContentProtection(true)` keeps it out of screen shares and out of Brutus's own screenshots. Checked on Windows 11: a DWM thumbnail of the overlay (what the taskbar preview draws) captures as empty, so a full-screen share that catches the preview does not show the coaching.
+
+### Google sign-in
+
+`src/googleSignIn.js`. Google refuses sign-ins inside an app's own window, so "Continue with Google" opens the system browser and listens on `127.0.0.1` (random port) for the answer. The backend sends the browser there with a two-minute, single-use code; main swaps it, with a PKCE verifier that never leaves the process, for the same `{ user, token }` a password sign-in returns. The button stays hidden until `GET /auth/providers` answers `googleDesktop: true`, so the backend has to be deployed first. There is no Apple sign-in. The sentence under the button is stored as the person's Terms/Privacy acceptance: change it together with `GOOGLE_POLICY_NOTICE` in the backend. An account with no password (`user.hasPassword === false`) confirms account deletion with its email.
 
 ### CSS View Switching
 

@@ -30,9 +30,29 @@
       One screen for signup and login. New accounts continue into the six questions.
     </div>
 
-    <!-- Google and Apple sign-in buttons are removed until OAuth is built.
-         Their styles stay in paper.css (.p-oauth*, .p-auth-or); restore the
-         markup from git history to bring them back. -->
+    <!-- Opens the system browser (src/googleSignIn.js). Hidden until app.js
+         hears from the server that Google sign-in is available to this app.
+         The line under the button is the Terms/Privacy acceptance for accounts
+         made this way; the server saves the same sentence as the consent record
+         (GOOGLE_POLICY_NOTICE in backend/src/lib/consentRecords.js). -->
+    <div id="oauth-block" class="p-oauth-block hidden">
+      <button type="button" class="p-oauth p-oauth-google" id="oauth-google">
+        <svg width="18" height="18" viewBox="0 0 18 18" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="flex-shrink:0">
+          <path d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84c-.21 1.13-.84 2.08-1.8 2.72v2.26h2.91c1.7-1.57 2.68-3.87 2.68-6.62z" fill="#4285F4"/>
+          <path d="M9 18c2.43 0 4.47-.81 5.96-2.18l-2.91-2.26c-.81.54-1.84.86-3.05.86-2.34 0-4.33-1.58-5.04-3.71H.96v2.33C2.44 15.98 5.48 18 9 18z" fill="#34A853"/>
+          <path d="M3.96 10.71A5.4 5.4 0 0 1 3.68 9c0-.59.1-1.17.28-1.71V4.96H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.04l3-2.33z" fill="#FBBC05"/>
+          <path d="M9 3.58c1.32 0 2.51.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0 5.48 0 2.44 2.02.96 4.96l3 2.33C4.67 5.16 6.66 3.58 9 3.58z" fill="#EA4335"/>
+        </svg>
+        <span class="p-t-16 p-c-black" id="oauth-google-label">Continue with Google</span>
+      </button>
+      <div id="oauth-waiting" class="p-t-13 p-c-3 p-oauth-terms hidden" role="status">Finish signing in with Google in your browser, then come back here. <button type="button" class="p-auth-link" id="oauth-cancel">Cancel</button></div>
+      <div id="oauth-terms" class="p-t-13 p-c-3 p-oauth-terms">By continuing with Google, you agree to the <a class="p-auth-link" href="https://www.brutusai.coach/terms.html" target="_blank" rel="noopener">Terms of Service</a> and <a class="p-auth-link" href="https://www.brutusai.coach/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</div>
+      <div class="p-or p-auth-or">
+        <div class="p-or-line"></div>
+        <div class="p-t-13 p-c-3">or</div>
+        <div class="p-or-line"></div>
+      </div>
+    </div>
 
     <div class="p-auth-tabs">
       <button type="button" class="p-tab-auth active auth-tab" data-tab="signup">Create account</button>
@@ -1810,7 +1830,7 @@
 
     <div class="pd-copy">Deleting the account permanently removes the profile, calls, call recordings, and tokens, and cancels the subscription.</div>
 
-    <label class="pd-label" for="delete-account-password">Enter your password to confirm</label>
+    <label class="pd-label" id="delete-account-label" for="delete-account-password">Enter your password to confirm</label>
     <input type="password" id="delete-account-password" class="pd-input" placeholder="Password" autocomplete="current-password">
 
     <div id="delete-account-error" class="pd-error" role="alert"></div>
