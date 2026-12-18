@@ -12,8 +12,8 @@ const { _electron: electron } = require('playwright-core');
 
 const APP_DIR = path.resolve(__dirname, '../..');
 const MAIN_BRIDGE = [
-  'appInfo', 'clearAuth', 'endMonitoring', 'getAuth', 'getMonitoringState', 'getRecordingUploads',
-  'getSettings', 'isMonitoring', 'onAuthCleared', 'onMonitoringFinished', 'onMonitoringStarted',
+  'appInfo', 'cancelGoogleSignIn', 'clearAuth', 'endMonitoring', 'getAuth', 'getMonitoringState', 'getRecordingUploads',
+  'getSettings', 'googleSignIn', 'isMonitoring', 'onAuthCleared', 'onMonitoringFinished', 'onMonitoringStarted',
   'onMonitoringStopped', 'onRecordingUploads', 'openExternal', 'retryRecordingUploads', 'setAuth',
   'setLilBrutusSession', 'setLilBrutusVisible', 'setSettings', 'startMonitoring', 'stopMonitoring'
 ];

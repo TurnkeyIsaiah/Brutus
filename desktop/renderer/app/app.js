@@ -325,6 +325,91 @@
             });
         });
         
+        // ==================== CONTINUE WITH GOOGLE ====================
+        // Runs in the system browser: main opens it, waits for the answer and
+        // hands back the same { user, token } a password sign-in returns
+        // (src/googleSignIn.js). The codes are the server's, the same ones the
+        // web dashboard explains (routes/googleAuth.js in the backend).
+        const GOOGLE_READY_KEY = 'brutusGoogleSignIn';
+        const GOOGLE_AUTH_ERRORS = {
+            google_unavailable: "Google sign-in isn't available right now. Use your email and password instead.",
+            google_cancelled: 'Google sign-in was cancelled. Nothing was changed.',
+            google_expired: 'That took too long and the Google sign-in expired. Try again.',
+            google_failed: "Google sign-in didn't go through. Try again, or use your email and password.",
+            google_email_unverified: "Google hasn't verified that email address yet. Verify it with Google, or create your account with email and password.",
+            google_account_conflict: 'That email is already linked to a different Google account. Sign in with your email and password instead, or email hello@brutusai.coach.',
+            google_email_rejected: "That email address can't be used for a Brutus account. Try a different Google account.",
+            signups_closed: 'Signups are closed until launch. Join the waitlist at brutusai.coach/waitlist.html.',
+            browser_failed: "Brutus couldn't open your browser. Try again, or use your email and password."
+        };
+
+        function googleAuthErrorMessage(code) {
+            return Object.prototype.hasOwnProperty.call(GOOGLE_AUTH_ERRORS, code)
+                ? GOOGLE_AUTH_ERRORS[code]
+                : GOOGLE_AUTH_ERRORS.google_failed;
+        }
+
+        function setGoogleSignInVisible(visible) {
+            document.getElementById('oauth-block').classList.toggle('hidden', !visible);
+        }
+
+        function setGoogleSignInWaiting(waiting) {
+            document.getElementById('oauth-google').disabled = waiting;
+            document.getElementById('oauth-google-label').textContent = waiting ? 'Waiting for your browser…' : 'Continue with Google';
+            document.getElementById('oauth-waiting').classList.toggle('hidden', !waiting);
+            document.getElementById('oauth-terms').classList.toggle('hidden', waiting);
+        }
+
+        async function signInWithGoogle() {
+            authError.classList.remove('visible');
+            setGoogleSignInWaiting(true);
+            let result = null;
+            try {
+                result = await window.brutus.googleSignIn({
+                    anonymousId: window.brutusAnonymousId ? window.brutusAnonymousId() : null
+                });
+            } catch (_) {}
+            setGoogleSignInWaiting(false);
+
+            if (result && result.ok) {
+                authToken = result.token;
+                currentUser = result.user;
+                persistDesktopSession();
+                if (result.created) {
+                    // The app's twin of the server's user_signed_up (see Signup below).
+                    if (window.brutusIdentify) window.brutusIdentify(currentUser);
+                    if (window.brutusTrack) window.brutusTrack('signup_completed', { signup_method: 'google' });
+                }
+                showApp();
+                return;
+            }
+            if (result && result.code === 'cancelled') return;
+            authError.textContent = googleAuthErrorMessage(result && result.code);
+            authError.classList.add('visible');
+        }
+
+        // The button shows only once the server says it can finish a sign-in for
+        // this app (googleDesktop). The last answer is remembered so the screen
+        // does not jump on the next launch. Called from checkAuth, once the API
+        // address is known.
+        async function initGoogleSignIn() {
+            if (!window.brutus || !window.brutus.googleSignIn) return;
+            let remembered = false;
+            try { remembered = localStorage.getItem(GOOGLE_READY_KEY) === '1'; } catch (_) {}
+            setGoogleSignInVisible(remembered);
+            try {
+                const data = await apiCall('/auth/providers');
+                const ready = !!data && data.googleDesktop === true;
+                setGoogleSignInVisible(ready);
+                try { localStorage.setItem(GOOGLE_READY_KEY, ready ? '1' : '0'); } catch (_) {}
+            } catch (_) {
+                // Server unreachable: keep whatever was remembered.
+            }
+        }
+
+        document.getElementById('oauth-google').addEventListener('click', signInWithGoogle);
+        document.getElementById('oauth-cancel').addEventListener('click', () => window.brutus.cancelGoogleSignIn());
+
         // Login
         loginForm.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -761,6 +846,7 @@
 
         async function checkAuth() {
             await applyDesktopApiUrl();
+            initGoogleSignIn();
             try {
                 if (!authToken && window.location.port === '4174') {
                     try {
@@ -795,6 +881,8 @@
             // events use the internal user UUID; without this the browser keeps
             // its anonymous cookie ID and the two never describe the same person.
             if (window.brutusIdentify) window.brutusIdentify(currentUser);
+            // Signed in some other way while a Google attempt was still waiting.
+            if (window.brutus && window.brutus.cancelGoogleSignIn) window.brutus.cancelGoogleSignIn();
             authModal.classList.add('hidden');
             mainContent.classList.remove('hidden');
             const hour = new Date().getHours();
@@ -1088,8 +1176,20 @@
             confirmBtn.disabled = false;
             confirmBtn.textContent = 'delete forever';
 
+            // An account made with Google has no password to type, so it
+            // confirms with its email instead (DELETE /user/account).
+            const byEmail = deleteConfirmsByEmail();
+            document.getElementById('delete-account-label').textContent = byEmail ? 'Type your account email to confirm' : 'Enter your password to confirm';
+            passwordInput.type = byEmail ? 'email' : 'password';
+            passwordInput.placeholder = byEmail ? (currentUser.email || 'Email') : 'Password';
+            passwordInput.autocomplete = byEmail ? 'off' : 'current-password';
+
             overlay.classList.remove('hidden');
             setTimeout(() => passwordInput.focus(), 50);
+        }
+
+        function deleteConfirmsByEmail() {
+            return !!currentUser && currentUser.hasPassword === false;
         }
 
         function closeDeleteAccountModal() {
@@ -1100,12 +1200,13 @@
             const passwordInput = document.getElementById('delete-account-password');
             const errorEl = document.getElementById('delete-account-error');
             const confirmBtn = document.getElementById('delete-account-confirm');
-            const password = passwordInput.value;
+            const byEmail = deleteConfirmsByEmail();
+            const typed = byEmail ? passwordInput.value.trim() : passwordInput.value;
 
             errorEl.classList.remove('visible');
 
-            if (!password) {
-                errorEl.textContent = 'password is required';
+            if (!typed) {
+                errorEl.textContent = byEmail ? 'email is required' : 'password is required';
                 errorEl.classList.add('visible');
                 return;
             }
@@ -1122,7 +1223,7 @@
                 try { rpDismissDrillOverlay(); } catch (_) {}
                 await apiCall('/user/account', {
                     method: 'DELETE',
-                    body: JSON.stringify({ password })
+                    body: JSON.stringify(byEmail ? { confirmEmail: typed } : { password: typed })
                 });
 
                 // Account is gone server-side. Clear local auth and bounce to login.
